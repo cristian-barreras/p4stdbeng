@@ -149,6 +149,20 @@ void HashJoin::load_partition(std::size_t index) {
 // sets (create()); route each side with partition_side (build first,
 // then probe); load_partition(0); set running_.
 void HashJoin::open() {
+    // Assert the join is not already open
+    assert(!running_ && "open() called on an already open join");
+
+    build_->open();
+    probe_->open();
+
+    build_partitions_->create();
+    probe_partitions_->create();
+
+    partition_side(*build_, build_key_, *build_partitions_);
+    partition_side(*probe_, probe_key_, *probe_partitions_);
+
+    load_partition(0);
+    running_ = true;
 }
 
 // HashJoin::next — Phase II, streamed partition pair by partition pair
@@ -186,6 +200,22 @@ std::optional<tuple::Tuple> HashJoin::next() {
 // run is live: clear table_ and the cursor state, erase_all() both
 // partition sets, close both children, drop running_.
 void HashJoin::close() {
+    if(running_){
+        // Clear memory table and cursor state
+        table_.clear();
+        probe_row_.reset();
+        match_position_ = 0;
+        partition_index_ = 0;
+        past_bucket_count_ = false;
+
+        build_partitions_->erase_all();
+        probe_partitions_->erase_all();
+
+        build_->close();
+        probe_->close();
+
+        running_ = false;
+    }
 }
 
 }
