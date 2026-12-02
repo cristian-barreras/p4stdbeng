@@ -83,9 +83,16 @@ HashJoin::HashJoin(Operator& build, Operator& probe, KeyFn build_key, KeyFn prob
 // canonicalized — equal values land in equal buckets.
 void HashJoin::partition_side(Operator& child, const KeyFn& key,
                               Partitions& partitions) {
-    (void)child;
-    (void)key;
-    (void)partitions;
+    // Number of buckets in the partition set                            
+    std::size_t bucket_count = partitions.bucket_count();
+    std::optional<tuple::Tuple> row;
+
+    while(row = child.next()){
+        // Gets the bucket for the current row using the hash_key function and the provided key function
+        std::size_t bucket = hash_key(key(*row)) % bucket_count;
+        // Writes the row to its corresponding bucket in the partition set
+        partitions.write(bucket, *row);
+    }
 }
 
 // HashJoin::load_partition — Phase II's per-pair setup: build the
