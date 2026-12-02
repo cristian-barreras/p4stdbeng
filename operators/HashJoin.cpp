@@ -111,7 +111,30 @@ void HashJoin::partition_side(Operator& child, const KeyFn& key,
 // probe side's bucket `index`, and reset probe_row_, match_position_,
 // partition_index_, past_bucket_count_.
 void HashJoin::load_partition(std::size_t index) {
-    (void)index;
+    // Clear the memory table and cursor state
+    std::size_t partition_index = index;
+    table_.clear();
+    probe_row_.reset();
+    std::size_t match_position = 0;
+    std::optional<tuple::Tuple> row;
+
+    // Check if the index is within the valid range of buckets
+    if (index >= build_partitions_->bucket_count()){
+        past_bucket_count_ = true;
+        return;
+    }
+
+    past_bucket_count_ = false;
+
+    build_partitions_->scan_start(index);
+
+    while (row = build_partitions_->scan_next()){
+        table_[build_key_(*row)].push_back(*row);
+    }
+
+    probe_partitions_->scan_start(index);
+
+
 }
 
 // HashJoin::open — start one run. This is Phase I (the Volcano
