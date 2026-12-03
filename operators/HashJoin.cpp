@@ -112,10 +112,10 @@ void HashJoin::partition_side(Operator& child, const KeyFn& key,
 // partition_index_, past_bucket_count_.
 void HashJoin::load_partition(std::size_t index) {
     // Clear the memory table and cursor state
-    std::size_t partition_index = index;
+    partition_index_ = index;
     table_.clear();
     probe_row_.reset();
-    std::size_t match_position = 0;
+    match_position_ = 0;
     std::optional<tuple::Tuple> row;
 
     // Check if the index is within the valid range of buckets
@@ -188,6 +188,42 @@ void HashJoin::open() {
 // run. Honor the header's contract: assert next() is not called before
 // open().
 std::optional<tuple::Tuple> HashJoin::next() {
+    assert(running_ && "next() called before open()");
+
+    if(past_bucket_count_){
+        return std::nullopt;
+    }
+
+    while(!past_bucket_count_){
+        if(!probe_row_){
+            probe_row_ = probe_partitions_->scan_next();
+            match_position_ = 0;
+        }
+
+        if(!probe_row_){
+
+            load_partition(partition_index_+1);
+            continue;
+        }
+
+        auto it = table_.find(probe_key_(*probe_row_));
+        if(it != table_.end()){
+            std::vector<tuple::Tuple>& matches = it->second;
+            while(match_position_ < matches.size()){
+                tuple::Tuple build_row = matches[match_position_++];
+                tuple::Tuple combined_row = *probe_row_;
+                for(std::size_t i = 0; i < build_row.column_count(); ++i){
+                    combined_row.add_column(build_row.column(i));
+                }
+                if(!predicate_ || predicate_(combined_row)){
+                    return combined_row;
+                }
+            }
+        }
+    
+    probe_row_.reset();
+    match_position_ = 0;
+    }
     return std::nullopt;
 }
 
