@@ -188,39 +188,48 @@ void HashJoin::open() {
 // run. Honor the header's contract: assert next() is not called before
 // open().
 std::optional<tuple::Tuple> HashJoin::next() {
+    // Asserts that the join is open
     assert(running_ && "next() called before open()");
 
+    // If the join has already processed all buckets, return nullopt
     if(past_bucket_count_){
         return std::nullopt;
     }
 
+    // Loop until a valid combined tuple is found or all buckets are processed
     while(!past_bucket_count_){
         if(!probe_row_){
             probe_row_ = probe_partitions_->scan_next();
             match_position_ = 0;
         }
 
+        // If there is no probe row, load the next partition and continue
         if(!probe_row_){
-
             load_partition(partition_index_+1);
             continue;
         }
 
+        // Look up the current probe row's key in the memory table
         auto it = table_.find(probe_key_(*probe_row_));
         if(it != table_.end()){
             std::vector<tuple::Tuple>& matches = it->second;
+         
             while(match_position_ < matches.size()){
+                // Combine the current probe row with the matching build row
                 tuple::Tuple build_row = matches[match_position_++];
                 tuple::Tuple combined_row = *probe_row_;
+                // Append build columns to the combined row
                 for(std::size_t i = 0; i < build_row.column_count(); ++i){
                     combined_row.add_column(build_row.column(i));
                 }
+                // If the predicate is satisfied or there is no predicate, returns the combined row
                 if(!predicate_ || predicate_(combined_row)){
                     return combined_row;
                 }
             }
         }
     
+    // If all matches for the current probe row are exhausted, reset the probe row and match position
     probe_row_.reset();
     match_position_ = 0;
     }
